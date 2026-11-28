@@ -34,8 +34,6 @@ class BaseDataset:
         # NOTE: Dataset dataframe must be a sample mapper, where each sample a path is
         self.sampleMapperDF: pd.DataFrame = self.loadDataFrame(sampleMapperDFPath)
 
-        if self.SAMPLE_LABEL_COLUMN not in self.sampleMapperDF.columns:
-            self.sampleMapperDF[self.SAMPLE_LABEL_COLUMN] = np.arange(len(self.sampleMapperDF))
         assert not self.sampleMapperDF.duplicated(subset=self.SAMPLE_LABEL_COLUMN).any(), (
             "Ensure sample mapper does not have duplicates"
         )
@@ -92,10 +90,18 @@ class BaseDataset:
             **kwargs,
         )
 
-    @staticmethod
-    def loadDataFrame(datasetPath: str) -> pd.DataFrame:
+    @classmethod
+    def loadDataFrame(cls, datasetPath: str) -> pd.DataFrame:
+        """The sample mapper, with a sample label per row when the file carries none.
+
+        Labels are assigned here, on the full mapper, so a subclass that filters after
+        ``super().loadDataFrame`` keeps them: per-sample object tables are keyed by these
+        labels, and renumbering the filtered rows would join objects to the wrong sample.
+        """
         data_df = SampleLoaderBioImage.loadData(datasetPath)
         assert isinstance(data_df, pd.DataFrame)
+        if cls.SAMPLE_LABEL_COLUMN not in data_df.columns:
+            data_df[cls.SAMPLE_LABEL_COLUMN] = np.arange(len(data_df))
         return data_df
 
     def index2Sample(self, idx: int) -> int:
