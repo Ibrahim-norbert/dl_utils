@@ -135,8 +135,9 @@ class BaseModelClass(pl.LightningModule, metaclass=ABCMeta):
     def reduce_validation_outputs(self, outputs: Union[list, None] = None) -> dict:
         """Fold the per-batch validation dicts into a single dict.
 
-        Tensors / ndarrays under a shared key are concatenated along axis 0;
-        scalar entries (and the values inside ``"metrics dict"``) are averaged.
+        Tensors / ndarrays under a shared key are concatenated along axis 0; scalar
+        entries are averaged; nested dicts (``"metrics dict"``, ``"misc"``) are reduced
+        recursively by the same rules.
         Provided as an opt-in utility so a subclass can build its own
         ``on_validation_epoch_end`` without being forced through ``super()``.
         """
@@ -163,12 +164,11 @@ class BaseModelClass(pl.LightningModule, metaclass=ABCMeta):
                     reduced[key] = float(np.mean([np.asarray(v).reshape(()) for v in values]))
                 else:
                     reduced[key] = np.concatenate(values, axis=0)
-            elif isinstance(first, dict):  # e.g. "metrics dict": mean each scalar
-                sub_keys = set().union(*(v.keys() for v in values))
-                reduced[key] = {
-                    sk: float(np.mean([v[sk] for v in values if sk in v]))
-                    for sk in sub_keys
-                }
+            elif isinstance(first, dict):
+                # Nested dicts ("metrics dict", EmbeddingsNumpy.to_dict's "misc") fold by the
+                # same rules, key by key: scalars averaged, arrays concatenated — averaging
+                # an array entry would collapse it to one number.
+                reduced[key] = self.reduce_validation_outputs(values)
             elif isinstance(first, (int, float)):
                 reduced[key] = float(np.mean(values))
             else:

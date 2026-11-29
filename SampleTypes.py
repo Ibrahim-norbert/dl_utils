@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 import torch
 from huggingface_hub import dataclasses
-from .constants import EMBED_DICT_EMBED, GT_LABEL_KEY, LOSS_KEY, PREDICTED_LABEL_KEY, MOBIE_LABEL_KEY
+from .constants import EMBED_DICT_EMBED, GT_LABEL_KEY, LABEL_KEY, LOSS_KEY, PREDICTED_LABEL_KEY, MOBIE_LABEL_KEY
 
 
 class TrainingSampleLM(NamedTuple):
@@ -155,6 +155,18 @@ class EmbeddingsNumpy:
     labels: Optional[np.ndarray] = None
     pred_labels: Optional[np.ndarray] = None
     misc: Optional[dict] = None
+
+    def to_dict(self) -> dict:
+        """The ``BaseModelClass`` validation-contract dict, for ``reduce_validation_outputs``.
+
+        ``data`` -> ``EMBED_DICT_EMBED``, ``labels`` -> ``LABEL_KEY``, ``pred_labels`` ->
+        ``PREDICTED_LABEL_KEY``; ``misc`` stays nested under ``"misc"``, which the reducer
+        folds key by key (arrays concatenated, scalars averaged). Unset fields are left
+        out, so they are not mistaken for values. Arrays are shared, not copied.
+        """
+        out = {EMBED_DICT_EMBED: self.data, LABEL_KEY: self.labels,
+               PREDICTED_LABEL_KEY: self.pred_labels, "misc": self.misc}
+        return {key: value for key, value in out.items() if value is not None}
 
     def tokens_to_points(self, tokens: Optional[np.ndarray] = None) -> np.ndarray:
         """Token features back at point resolution: every point gets its token's feature.
