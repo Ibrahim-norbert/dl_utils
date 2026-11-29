@@ -976,10 +976,11 @@ class BaseObjectBBOXDataset(MultiDirectoryN5Dataset):
         fig, ax = plt.subplots(1, 2)
 
         hr_vol = self.get_hr_vol(object_index)
-        masked_hr_vol = self.get_masked_hr_vol(object_index)
         mid_slice = hr_vol.shape[0] // 2
-        CustomMatplotlib.subImshow(ax[0], hr_vol[mid_slice], label="Raw object volume", vmin=0, vmax=hr_vol[mid_slice].max())
-        CustomMatplotlib.subImshow(ax[1], masked_hr_vol[mid_slice], label="Masked raw object volume", vmin=0, vmax=masked_hr_vol[mid_slice].max())
+        hr_vol = hr_vol[mid_slice]
+        masked_hr_vol = self.get_masked_hr_vol(object_index)[mid_slice]
+        CustomMatplotlib.subImshow(ax[0], hr_vol, label="Raw object volume", vmin=0, vmax=hr_vol.max())
+        CustomMatplotlib.subImshow(ax[1], masked_hr_vol, label="Masked raw object volume", vmin=0, vmax=masked_hr_vol.max())
         return hr_vol, masked_hr_vol, object_index
 
     @cached_property
