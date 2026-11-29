@@ -155,18 +155,28 @@ class EmbeddingsNumpy:
     labels: Optional[np.ndarray] = None
     pred_labels: Optional[np.ndarray] = None
     misc: Optional[dict] = None
+    #: field -> key of the BaseModelClass validation-contract dict; one map, both directions.
+    DICT_KEYS: ClassVar[dict] = {"data": EMBED_DICT_EMBED, "labels": LABEL_KEY,
+                                 "pred_labels": PREDICTED_LABEL_KEY, "misc": "misc"}
 
     def to_dict(self) -> dict:
-        """The ``BaseModelClass`` validation-contract dict, for ``reduce_validation_outputs``.
+        """The validation-contract dict, for ``reduce_validation_outputs``.
 
-        ``data`` -> ``EMBED_DICT_EMBED``, ``labels`` -> ``LABEL_KEY``, ``pred_labels`` ->
-        ``PREDICTED_LABEL_KEY``; ``misc`` stays nested under ``"misc"``, which the reducer
-        folds key by key (arrays concatenated, scalars averaged). Unset fields are left
-        out, so they are not mistaken for values. Arrays are shared, not copied.
+        Keys per :attr:`DICT_KEYS`; ``misc`` stays nested, and the reducer folds it key by
+        key (arrays concatenated, scalars averaged). Unset fields are left out, so they are
+        not mistaken for values. Arrays are shared, not copied.
         """
-        out = {EMBED_DICT_EMBED: self.data, LABEL_KEY: self.labels,
-               PREDICTED_LABEL_KEY: self.pred_labels, "misc": self.misc}
-        return {key: value for key, value in out.items() if value is not None}
+        return {key: getattr(self, name) for name, key in self.DICT_KEYS.items()
+                if getattr(self, name) is not None}
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "EmbeddingsNumpy":
+        """Inverse of :meth:`to_dict` — e.g. on ``reduce_validation_outputs``' result.
+
+        Other keys (a reduced dict also carries the averaged loss) are ignored; a missing
+        ``EMBED_DICT_EMBED`` raises, since ``data`` is required.
+        """
+        return cls(**{name: d[key] for name, key in cls.DICT_KEYS.items() if key in d})
 
     def tokens_to_points(self, tokens: Optional[np.ndarray] = None) -> np.ndarray:
         """Token features back at point resolution: every point gets its token's feature.
