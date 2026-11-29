@@ -369,8 +369,7 @@ class BaseClassTrainerAndPredictor(Trainer):
             print(f"{key}: {value}")
 
 
-        strategy = self._resolve_strategy(use_fsdp, fsdpConfig)
-        self.device = "cpu"
+        # strategy = self._resolve_strategy(use_fsdp, fsdpConfig)
         super().__init__(
             accelerator=self.device,
             strategy="auto",
