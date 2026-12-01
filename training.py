@@ -324,7 +324,7 @@ class BaseClassTrainerAndPredictor(Trainer):
                  modelConfig: typing.Optional[Namespace] = None, datasetConfig: typing.Union[None, dict] = None,
                  config_file = None, limit_val_batches=0, accumulate_grad_batches=10, use_fsdp: bool = False, devices="auto",
                  num_nodes: int = 1, precision=None, enable_progress_bar=True, fsdpConfig: typing.Union[None, dict] = None,
-                 persistent_workers=False, pin_memory: bool = False, args={}) -> types.NoneType:
+                 persistent_workers=False, pin_memory: bool = False, log_every_n_steps=50, args={}) -> types.NoneType:
 
         # Capture once. A subclass (BaseClassTrainer) has already called this and then
         # resolved values in self.hparams (e.g. save_dir -> the run's version_N dir); a
@@ -379,7 +379,7 @@ class BaseClassTrainerAndPredictor(Trainer):
             fast_dev_run=self.hparams.fast_dev_run,
             deterministic="warn",
             max_epochs=max_epochs,
-            log_every_n_steps=batch_size,
+            log_every_n_steps=log_every_n_steps,
             limit_val_batches=limit_val_batches,
             accumulate_grad_batches=accumulate_grad_batches,
             # Skip the pre-training sanity-check validation pass: a validation
@@ -630,28 +630,6 @@ class BaseClassTrainerAndPredictor(Trainer):
 
         os.makedirs(self.save_dir, exist_ok=True)
 
-    def fit(self, *args, **kwargs):
-        
-
-        try:
-            super().fit(*args, **kwargs)
-
-        except Exception:
-            save_dir = getattr(self, "save_dir", None)
-            if save_dir and os.path.isdir(save_dir):
-                # Keep the run dir if any checkpoint (.ckpt) or visual output was
-                # saved before the crash; checkpoints may sit in a subfolder, so
-                # scan recursively. Only an output-less dir is cleaned up.
-                keep_exts = (".ckpt", ".pth", ".png", ".svg")
-                has_saved_output = any(
-                    f.endswith(keep_exts)
-                    for _root, _dirs, files in os.walk(save_dir)
-                    for f in files
-                )
-                if not has_saved_output:
-                    shutil.rmtree(save_dir)
-            raise
-
 
     @torch.no_grad()
     def compute_peak_gpu_memory(self, model, dataloader):
@@ -803,9 +781,12 @@ class BaseClassTrainer(BaseClassTrainerAndPredictor, metaclass=ABCMeta):
         accumulate_grad_batches=10,
         gradient_clip_val = 1.,
         enable_progress_bar=True,
-            pin_memory=True,
+        pin_memory=True,
+        log_every_n_steps=50,
         **kwargs,
     ) -> types.NoneType:
+
+        # TODO: Allow all params to be saved in ckpt and everything to be reloaded from ckpt
 
         self.save_hyperparameters()
 
@@ -918,6 +899,7 @@ class BaseClassTrainer(BaseClassTrainerAndPredictor, metaclass=ABCMeta):
                          pin_memory=pin_memory,
                          enable_progress_bar=enable_progress_bar,
                          config_file=config_file,
+                         log_every_n_steps=log_every_n_steps,
                          args=args)
 
 
@@ -1073,6 +1055,9 @@ class BaseClassTrainer(BaseClassTrainerAndPredictor, metaclass=ABCMeta):
         parser.add_argument("--persistent_workers", action="store_true", default=False)
         # Runtime metadata passed by launchers; ignored during training
         parser.add_argument("--time_string", default=None)
+
+        parser.add_argument("--log_every_n_steps", type=int, default=1)
+
         # --- logging ---
         # parser.add_argument("--wandbProjectName", default="")
         return parser
@@ -1236,7 +1221,10 @@ class BaseClassTrainer(BaseClassTrainerAndPredictor, metaclass=ABCMeta):
                 else None
             )
 
-            super().fit(segmentor, train, val, ckpt_path=ckpt_path, **kwargs)
+            if ckpt_path:
+                segmentor = self.loadWeights(ckpt_path, segmentor)
+
+            super().fit(segmentor, train, val, ckpt_path=ckpt_path, weights_only=False,  **kwargs)
 
             self.hparams.ckptPath = self.checkpoint_callback.best_model_path
 

@@ -17,6 +17,7 @@ class TrainingSampleLM(NamedTuple):
     rand_ids: np.ndarray
     label: int
     map_ids: np.ndarray
+    class_label : int
 
 
 class TrainingSampleLMTensor(NamedTuple):

@@ -7,6 +7,7 @@ import numpy as np
 import pandas as pd
 import psutil
 import yaml
+from platy_nuclei_texture.model_dataset_utils import NUCL_TABLE, LM_DF
 
 # Import the module (not the values) so that NUCL_TABLE / LM_DF are read at call
 # time. These constants start as None and are reassigned elsewhere at runtime;

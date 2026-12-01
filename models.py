@@ -12,6 +12,7 @@ import pytorch_lightning as pl
 import yaml
 from torch.utils.data.dataloader import default_collate
 
+from .SampleTypes import EmbeddingsNumpy
 from .constants import LOSS_KEY
 from .util import save_model as _save_model, load_model as _load_model, OneCycleLR, CosineScheduler
 import re
@@ -81,7 +82,7 @@ class BaseModelClass(pl.LightningModule, metaclass=ABCMeta):
 
         # Per-batch validation outputs accumulated across one validation epoch.
         # validation_step appends a dict here; on_validation_epoch_end reduces it.
-        self.validation_step_outputs: list[dict] = []
+        self.validation_step_outputs: list[EmbeddingsNumpy] = []
 
 
     def log(self, *args, **kwargs):
@@ -106,21 +107,21 @@ class BaseModelClass(pl.LightningModule, metaclass=ABCMeta):
     # each model free to define its own epoch-end while sharing the buffer and the
     # reduction utility.
 
-    def validation_step(self, batch, batch_idx) -> dict:
+    def validation_step(self, batch, batch_idx) -> EmbeddingsNumpy:
         """Default validation step: run shared_step, log, accumulate, return.
 
         Subclasses typically override ``shared_step`` (or this method) so the
         returned dict carries whatever the model's ``on_validation_epoch_end``
         needs (e.g. ``EMBED_DICT_EMBED`` / ``coord`` / ``LABEL_KEY``).
         """
-        output: dict = self.shared_step(batch)
+        output: EmbeddingsNumpy = self.embed_step(batch)
 
-        if output.get(LOSS_KEY) is not None:
+        if output.misc.get(LOSS_KEY, None) is not None:
             self.log(
                 "Validation LOSS", output[LOSS_KEY],
                 on_step=True, on_epoch=True, prog_bar=True, logger=True, batch_size=1,
             )
-        for k, v in (output.get("metrics dict") or {}).items():
+        for k, v in (output.misc.get("metrics dict", None) or {}).items():
             self.log(
                 f"Validation {k}", v,
                 on_step=True, on_epoch=True, logger=True, batch_size=1,
@@ -143,7 +144,12 @@ class BaseModelClass(pl.LightningModule, metaclass=ABCMeta):
         """
         outputs = self.validation_step_outputs if outputs is None else outputs
         if not outputs:
+            print(f"No outputs provided: {outputs}")
             return {}
+
+        if isinstance(outputs[0], EmbeddingsNumpy):
+            outputs = [o.to_dict() for o in outputs]
+
 
         keys = set().union(*(o.keys() for o in outputs))
         reduced: dict = {}
