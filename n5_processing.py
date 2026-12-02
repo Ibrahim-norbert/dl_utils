@@ -28,12 +28,9 @@ import numpy as np
 import pandas as pd
 import z5py
 from joblib import Parallel, delayed
-from IPython.core.oinspect import object_info
 from matplotlib import pyplot as plt
 from numpy import ndarray, dtype
-from scipy.ndimage import binary_fill_holes
 from skimage.transform import resize
-from xarray.util.generate_ops import inplace
 
 from . import img2patch as img2ps, util, MOBIE_LABEL_KEY
 from .SampleLoader import SampleLoaderBioImage
@@ -41,7 +38,6 @@ from .datasets import BaseDataset
 from .util import getArrayFromDF
 from .util_base import save2DFcolumn, get_savedf_path
 from .vizualizations import CustomMatplotlib
-import fsspec
 
 
 logger = logging.getLogger(__name__)
@@ -598,15 +594,11 @@ class BaseMaskDataset(BaseVolumeDataset):
     N5_MASK_KEY: str = "mask"
     # Nearest-neighbour: interpolating between label IDs invents objects.
     MASK_INTERPOLATION_ORDER: int = 0
-
-    def pathColumns(self) -> Tuple[str, ...]:
-        return super().pathColumns() + (self.SAMPLE_MASK_PATH_COLUMN,)
     # NOTE: No idea why we use this
     # Distinct storage levels of a raw volume. toUint16 stretches EVERY volume over this
     # full range, so it is the one bin grid every sample already shares. Kept apart from
     # toUint16's `ceiling`: that is a max (65535), this is a count.
     INTENSITY_LEVELS: int = np.iinfo(np.uint16).max + 1
-
     # TODO: Confirm after creating the N5 Files, we still require the Tiff File paths, if so make it agnostic
     def __init__(self, sampleMapperDFPath: str, save_dir: str,
                  features : tuple[str] = ("area",),
@@ -619,6 +611,10 @@ class BaseMaskDataset(BaseVolumeDataset):
         self.sampleMapperDF[self.N5_MASK_KEY_COLUMN] = self.generateN5keys(
             self.SAMPLE_PATH_COLUMN, self.N5_MASK_KEY).to_numpy()
 
+
+
+    def pathColumns(self) -> Tuple[str, ...]:
+        return super().pathColumns() + (self.SAMPLE_MASK_PATH_COLUMN,)
 
 
     def preprocessVolume(self, sampleVolumePath: str, interpolationOrder: int) -> dict:
@@ -1211,10 +1207,10 @@ class BaseObjectBBOXDataset(MultiDirectoryN5Dataset):
 
 if __name__ == "__main__":
 
-    save_dir = r"ssh CALI3:~/scratch/Project 2/Spheres/hepatospheres/Ihssane/data"
+    save_dir = r"E:\Project 2\Neurospheres\Ihssane\data"
 
-    sampleMapperDFPath = os.path.join(save_dir, "filtered_mapper_canaliculi_nuclei.csv")
-    inst = BaseObjectBBOXDataset(sampleMapperDFPath, save_dir, overrideObjectDF=False,
+    sampleMapperDFPath = os.path.join(save_dir, "sample_mapper_crop_cleaned.csv")
+    inst = BaseMaskDataset(sampleMapperDFPath, save_dir, overrideObjectDF=True,
                                  features=("intensity_mean", "intensity_std"))
-    inst.showTestVolumes()
-    plt.show()
+
+    inst.run()
