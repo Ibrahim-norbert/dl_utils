@@ -1104,11 +1104,6 @@ class BaseClassTrainer(BaseClassTrainerAndPredictor, metaclass=ABCMeta):
 
         parser = super().get_args(default_config_files, description=description, **parser_kwargs)
 
-        parser.add_argument(
-            "--config_file", is_config_file=True,
-            help="Path to a YAML config file. CLI args take priority over config file values.",
-        )
-
         # --- training loop ---
         parser.add_argument("--max_epochs", type=int, default=200)
 
