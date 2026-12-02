@@ -37,7 +37,7 @@ _AXIS_CANDIDATES = (
 
 
 FRAME_COLUMN_CANDIDATES = ("frame", "Frame", "frame [#]", "frame_ix", "t", "time")
-PHOTON_COLUMN_CANDIDATES = ("photons", "phot", "intensity [photon]", "intensity", "Intensity", "amplitude", "I")
+PHOTON_COLUMN_CANDIDATES = ("photons", "intensity [photon]", "phot", "phi")
 
 
 def _first_column(dataframe: pd.DataFrame, candidates: tuple[str, ...]) -> np.ndarray | None:
@@ -224,9 +224,10 @@ def collate_localizations(
         # unit-sphere coords. Absent from the file -> no "frame" key (Collect names it).
         if localizations.frame is not None:
             frame = np.asarray(localizations.frame, dtype=np.float32).reshape(-1, 1)  # (N, 1)
-            frame = frame - np.nanmin(frame, initial=np.inf)                          # NaN-safe min
-            frame = frame / max(float(np.nanmax(frame, initial=0.0)), 1.0)
             point["frame"] = np.nan_to_num(frame, nan=0.0)  # a NaN frame must not poison the cloud
+        if localizations.photons is not None:
+            photons = np.asarray(localizations.photons, dtype=np.float32).reshape(-1, 1)  # (N, 1)
+            point["photons"] = np.nan_to_num(photons, nan=0.0)  # a NaN frame must not poison the cloud
 
         point = forward_transform(point)  # per-sample; all tensors now
         point["filePath"] = localizations.filePath
