@@ -82,18 +82,16 @@ class VolumeSIMCLR(NamedTuple):
 @dataclass(frozen=True)   # frozen=True keeps it immutable like a NamedTuple
 class Vertices:
     def __init__(self):
+        data: Data
+        filePath: str | Path
+        # (N,) frame index per localisation, or None when the file has no frame column.
+        # Last and defaulted, so two-field constructions stay valid.
+        frame: Optional[np.ndarray | torch.Tensor] = None
+        photons: Optional[np.ndarray | torch.Tensor] = None
 
 
-    data: Data
-    filePath: str | Path
-    # (N,) frame index per localisation, or None when the file has no frame column.
-    # Last and defaulted, so two-field constructions stay valid.
-    frame: Optional[np.ndarray | torch.Tensor] = None
-    photons: Optional[np.ndarray | torch.Tensor] = None
-
-
-    EXTRA = ()
-#
+        EXTRA = ()
+    #
 # @dataclass(frozen=True)
 # class SonataVertices(Vertices):
 #     centroid: np.ndarray
