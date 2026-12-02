@@ -391,6 +391,150 @@ class BaseClassTrainerAndPredictor(Trainer):
         )
 
 
+    @classmethod
+    def get_args(
+            cls,
+            default_config_files: list[str] | None = None,
+            description: str = "Training",
+            **parser_kwargs,
+    ) -> configargparse.ArgumentParser:
+        """Return a configargparse parser pre-populated with all BaseClassTrainer params.
+
+        Subclasses should override this, call ``super().get_args(...)``, and
+        extend the returned parser with their own arguments::
+
+            @classmethod
+            def get_args(cls, default_config_files=None, **kw):
+                parser = super().get_args(default_config_files, **kw)
+                parser.add_argument("--my_param", type=int, default=42)
+                return parser
+
+        Parameters
+        ----------
+        default_config_files:
+            Paths probed automatically when ``--config_file`` is not supplied
+            on the CLI (forwarded to ``configargparse.ArgumentParser``).
+        description:
+            Parser description string.
+        **parser_kwargs:
+            Additional keyword arguments forwarded to
+            ``configargparse.ArgumentParser``.
+
+        Returns
+        -------
+        configargparse.ArgumentParser
+            Parser with ``--config_file`` (``is_config_file=True``) and one
+            argument per ``BaseClassTrainer.__init__`` parameter.
+        """
+        parser = configargparse.ArgumentParser(
+            description=description,
+            default_config_files=default_config_files or [],
+            config_file_parser_class=configargparse.YAMLConfigFileParser,
+            allow_abbrev=False,
+            ignore_unknown_config_file_keys=True,
+            **parser_kwargs,
+        )
+        parser.add_argument(
+            "--config_file", is_config_file=True,
+            help="Path to a YAML config file. CLI args take priority over config file values.",
+        )
+        # --- identifiers ---
+        parser.add_argument("--modelName", default="Model")
+        parser.add_argument("--save_dir", default="")
+        parser.add_argument("--ckptPath", default=None)
+        parser.add_argument("--weightsCkptPath", default="")
+        parser.add_argument("--reproducibility_seed", type=int, default=43)
+        parser.add_argument("--dataset", default="SMLMDataset")
+        parser.add_argument("--batch_size", type=int, default=1)
+        parser.add_argument("--num_workers", type=int, default=None)
+        parser.add_argument("--pin_memory", action="store_true", default=False)
+        parser.add_argument("--precision", default=None)
+        # Runtime metadata passed by launchers; ignored during training
+        parser.add_argument("--persistent_workers", action="store_true", default=False)
+        parser.add_argument("--time_string", default=None)
+        parser.add_argument("--modelConfig", default=None)
+        parser.add_argument("--datasetConfig", default=None)
+        return parser
+
+    def _model_lineage(self) -> list:
+        """Names to look up in ``_MONITOR_PREFIXES``, most specific first."""
+        return [str(getattr(self.hparams, "modelName", "") or "")]
+
+
+    @classmethod
+    def get_class_name(cls):
+        return cls.__name__
+
+    @classmethod
+    def _model_config_defaults(cls) -> dict:
+        """Subclasses override to supply default model-architecture config keys.
+
+        These keys are popped from the flat args namespace and merged into
+        ``modelConfig`` by :meth:`parse_args`.
+        """
+        return {}
+
+    @classmethod
+    def _dataset_config_defaults(cls) -> dict:
+        """Subclasses override to supply default dataset config keys.
+
+        These keys are popped from the flat args namespace and merged into
+        ``datasetConfig`` by :meth:`parse_args`.
+        """
+        return {}
+
+
+    @classmethod
+    def parse_args(cls) -> dict:
+        """Parse CLI / config-file args and return a kwargs dict for ``cls(**kwargs)``.
+
+        Handles:
+        * ``--num_workers`` auto-detection when still ``None`` after parsing
+        * ``modelConfig`` / ``datasetConfig`` nested-YAML-string unpacking
+        * Flat model/dataset keys merged over per-class defaults
+
+        Subclasses should override :meth:`_model_config_defaults` and
+        :meth:`_dataset_config_defaults` rather than overriding this method.
+        """
+        args = cls.get_args().parse_args()
+        if getattr(args, "num_workers", None) is None:
+            num_threads = os.cpu_count()
+            base = int(num_threads * 0.8) if isinstance(num_threads, int) else 8
+            # Windows spawns each worker (re-importing torch's full CUDA DLL stack);
+            # too many concurrent loads exhaust the commit limit -> WinError 1114 (shm.dll).
+            cap = 4 if sys.platform == "win32" else base
+            args.num_workers = min(base, cap)
+        print(f"CPU threads (num_workers): {args.num_workers}")
+
+        args_dict = vars(args)
+
+        def _as_dict(value) -> dict:
+            if not value:
+                return {}
+            if isinstance(value, dict):
+                return value
+            return yaml.safe_load(value) or {}
+
+        nested_model = _as_dict(args_dict.pop("modelConfig", None))
+        nested_dataset = _as_dict(args_dict.pop("datasetConfig", None))
+
+        # fsdpConfig arrives as a YAML string from configargparse; normalize to a
+        # dict (or None when absent) so _resolve_strategy gets a plain mapping.
+        args_dict["fsdpConfig"] = _as_dict(args_dict.pop("fsdpConfig", None)) or None
+
+        model_defaults = cls._model_config_defaults()
+        dataset_defaults = cls._dataset_config_defaults()
+
+        # Pop any flat keys that belong to these configs so they don't leak into **kwargs
+        flat_model = {k: args_dict.pop(k) for k in list(model_defaults.keys()) if k in args_dict}
+        flat_dataset = {k: args_dict.pop(k) for k in list(dataset_defaults.keys()) if k in args_dict}
+
+        # Priority: defaults < nested YAML block > flat args (nested wins when present)
+        args_dict["modelConfig"] = {**model_defaults, **(nested_model if nested_model else flat_model)}
+        args_dict["datasetConfig"] = {**dataset_defaults, **(nested_dataset if nested_dataset else flat_dataset)}
+
+        return args_dict
+
     def _resolve_strategy(
         self,
         use_fsdp: bool = False,
@@ -564,7 +708,7 @@ class BaseClassTrainerAndPredictor(Trainer):
         return dsdl
 
     @abstractmethod
-    def getDataset(self, **kwargs):
+    def getDataset(self, **kwargs) -> BaseDataset:
         pass
 
     @abstractmethod
@@ -952,14 +1096,6 @@ class BaseClassTrainer(BaseClassTrainerAndPredictor, metaclass=ABCMeta):
     # project trainer; families not listed are skipped by _warn_on_unlogged_monitors.
     _MONITOR_PREFIXES: dict = {}
 
-    def _model_lineage(self) -> list:
-        """Names to look up in ``_MONITOR_PREFIXES``, most specific first."""
-        return [str(getattr(self.hparams, "modelName", "") or "")]
-
-
-    @classmethod
-    def get_class_name(cls):
-        return cls.__name__
 
     @classmethod
     def get_args(
@@ -968,63 +1104,23 @@ class BaseClassTrainer(BaseClassTrainerAndPredictor, metaclass=ABCMeta):
         description: str = "Training",
         **parser_kwargs,
     ) -> configargparse.ArgumentParser:
-        """Return a configargparse parser pre-populated with all BaseClassTrainer params.
 
-        Subclasses should override this, call ``super().get_args(...)``, and
-        extend the returned parser with their own arguments::
+        parser = super().get_args(default_config_files, description=description, **parser_kwargs)
 
-            @classmethod
-            def get_args(cls, default_config_files=None, **kw):
-                parser = super().get_args(default_config_files, **kw)
-                parser.add_argument("--my_param", type=int, default=42)
-                return parser
-
-        Parameters
-        ----------
-        default_config_files:
-            Paths probed automatically when ``--config_file`` is not supplied
-            on the CLI (forwarded to ``configargparse.ArgumentParser``).
-        description:
-            Parser description string.
-        **parser_kwargs:
-            Additional keyword arguments forwarded to
-            ``configargparse.ArgumentParser``.
-
-        Returns
-        -------
-        configargparse.ArgumentParser
-            Parser with ``--config_file`` (``is_config_file=True``) and one
-            argument per ``BaseClassTrainer.__init__`` parameter.
-        """
-        parser = configargparse.ArgumentParser(
-            description=description,
-            default_config_files=default_config_files or [],
-            config_file_parser_class=configargparse.YAMLConfigFileParser,
-            allow_abbrev=False,
-            **parser_kwargs,
-        )
         parser.add_argument(
             "--config_file", is_config_file=True,
             help="Path to a YAML config file. CLI args take priority over config file values.",
         )
-        # --- identifiers ---
-        parser.add_argument("--modelName", default="Model")
-        parser.add_argument("--save_dir", default="")
-        parser.add_argument("--ckptPath", default=None)
-        parser.add_argument("--weightsCkptPath", default="")
+
         # --- training loop ---
         parser.add_argument("--max_epochs", type=int, default=200)
-        parser.add_argument("--batch_size", type=int, default=1)
-        parser.add_argument("--num_workers", type=int, default=None)
+
         # Boolean switch: `persistent_workers: true` in a YAML config keeps DataLoader
         # workers alive across epochs instead of re-spawning them every epoch.
-        parser.add_argument("--pin_memory", action="store_true", default=False)
         parser.add_argument("--trainFrac", type=float, default=0.9)
         # --shuffle / --no-shuffle; configargparse maps `shuffle: false` to --no-shuffle.
         parser.add_argument("--shuffle", action=argparse.BooleanOptionalAction, default=True)
         parser.add_argument("--fast_dev_run", type=int, default=0)
-        parser.add_argument("--reproducibility_seed", type=int, default=43)
-        parser.add_argument("--dataset", default="SMLMDataset")
         # int = number of batches, float = fraction (Lightning's convention): "10" -> 10, "0.5" -> 0.5.
         parser.add_argument("--limit_val_batches", type=yaml.safe_load, default=1.0)
         parser.add_argument("--accumulate_grad_batches", type=int, default=1)
@@ -1035,7 +1131,6 @@ class BaseClassTrainer(BaseClassTrainerAndPredictor, metaclass=ABCMeta):
         parser.add_argument("--use_fsdp", action="store_true", default=False)
         parser.add_argument("--devices", default="auto")
         parser.add_argument("--num_nodes", type=int, default=1)
-        parser.add_argument("--precision", default=None)
         # Nested FSDP tuning block (YAML string or dict), e.g. sharding_strategy.
         parser.add_argument("--fsdpConfig", default=None)
         # --- callbacks ---
@@ -1051,10 +1146,6 @@ class BaseClassTrainer(BaseClassTrainerAndPredictor, metaclass=ABCMeta):
         parser.add_argument("--gc_collect_interval", type=int, default=0)
         # --enable_progress_bar / --no-enable_progress_bar; `enable_progress_bar: false` disables it.
         parser.add_argument("--enable_progress_bar", action=argparse.BooleanOptionalAction, default=True)
-
-        parser.add_argument("--persistent_workers", action="store_true", default=False)
-        # Runtime metadata passed by launchers; ignored during training
-        parser.add_argument("--time_string", default=None)
 
         parser.add_argument("--log_every_n_steps", type=int, default=1)
 
@@ -1123,76 +1214,6 @@ class BaseClassTrainer(BaseClassTrainerAndPredictor, metaclass=ABCMeta):
         val_ds = self.getValDataloader(val_ds=val_ds, collate_fn=collate_fn)
 
         return train_ds, val_ds
-
-
-    @classmethod
-    def _model_config_defaults(cls) -> dict:
-        """Subclasses override to supply default model-architecture config keys.
-
-        These keys are popped from the flat args namespace and merged into
-        ``modelConfig`` by :meth:`parse_args`.
-        """
-        return {}
-
-    @classmethod
-    def _dataset_config_defaults(cls) -> dict:
-        """Subclasses override to supply default dataset config keys.
-
-        These keys are popped from the flat args namespace and merged into
-        ``datasetConfig`` by :meth:`parse_args`.
-        """
-        return {}
-
-    @classmethod
-    def parse_args(cls) -> dict:
-        """Parse CLI / config-file args and return a kwargs dict for ``cls(**kwargs)``.
-
-        Handles:
-        * ``--num_workers`` auto-detection when still ``None`` after parsing
-        * ``modelConfig`` / ``datasetConfig`` nested-YAML-string unpacking
-        * Flat model/dataset keys merged over per-class defaults
-
-        Subclasses should override :meth:`_model_config_defaults` and
-        :meth:`_dataset_config_defaults` rather than overriding this method.
-        """
-        args = cls.get_args().parse_args()
-        if getattr(args, "num_workers", None) is None:
-            num_threads = os.cpu_count()
-            base = int(num_threads * 0.8) if isinstance(num_threads, int) else 8
-            # Windows spawns each worker (re-importing torch's full CUDA DLL stack);
-            # too many concurrent loads exhaust the commit limit -> WinError 1114 (shm.dll).
-            cap = 4 if sys.platform == "win32" else base
-            args.num_workers = min(base, cap)
-        print(f"CPU threads (num_workers): {args.num_workers}")
-
-        args_dict = vars(args)
-
-        def _as_dict(value) -> dict:
-            if not value:
-                return {}
-            if isinstance(value, dict):
-                return value
-            return yaml.safe_load(value) or {}
-
-        nested_model = _as_dict(args_dict.pop("modelConfig", None))
-        nested_dataset = _as_dict(args_dict.pop("datasetConfig", None))
-
-        # fsdpConfig arrives as a YAML string from configargparse; normalize to a
-        # dict (or None when absent) so _resolve_strategy gets a plain mapping.
-        args_dict["fsdpConfig"] = _as_dict(args_dict.pop("fsdpConfig", None)) or None
-
-        model_defaults = cls._model_config_defaults()
-        dataset_defaults = cls._dataset_config_defaults()
-
-        # Pop any flat keys that belong to these configs so they don't leak into **kwargs
-        flat_model = {k: args_dict.pop(k) for k in list(model_defaults.keys()) if k in args_dict}
-        flat_dataset = {k: args_dict.pop(k) for k in list(dataset_defaults.keys()) if k in args_dict}
-
-        # Priority: defaults < nested YAML block > flat args (nested wins when present)
-        args_dict["modelConfig"] = {**model_defaults, **(nested_model if nested_model else flat_model)}
-        args_dict["datasetConfig"] = {**dataset_defaults, **(nested_dataset if nested_dataset else flat_dataset)}
-
-        return args_dict
 
 
     def splitDataset(self, dataset: BaseDataset, **kwargs):

@@ -545,8 +545,7 @@ class BaseModelClass(pl.LightningModule, metaclass=ABCMeta):
         pass
 
 
-    @abstractmethod
-    def predict_step(self, sample, batch_idx):
+    def predict_step(self, sample, batch_idx) -> EmbeddingsNumpy:
         """Save each batch element's voxel-level embeddings to a separate JSON.
 
         Overrides :meth:`SMLMSegmentation.predict_step`. When the predict
@@ -563,7 +562,7 @@ class BaseModelClass(pl.LightningModule, metaclass=ABCMeta):
         per-object boundaries are not recoverable from the collated batch (the
         vendored ``collate_fn`` keeps ``inverse`` per-sample-local).
         """
-        pass
+        return self.embed_forward(sample).numpy()
 
     @abstractmethod
     def embed_forward(self, sample):
