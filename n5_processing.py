@@ -611,6 +611,8 @@ class BaseMaskDataset(BaseVolumeDataset):
         self.sampleMapperDF[self.N5_MASK_KEY_COLUMN] = self.generateN5keys(
             self.SAMPLE_PATH_COLUMN, self.N5_MASK_KEY).to_numpy()
 
+        # TODO: write function which verifies complete dataframe n5 and recomputes if any missing
+
 
 
     def pathColumns(self) -> Tuple[str, ...]:
