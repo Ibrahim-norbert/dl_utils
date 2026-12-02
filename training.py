@@ -320,7 +320,7 @@ class GarbageCollectionCallback(Callback):
 
 class BaseClassTrainerAndPredictor(Trainer):
     def __init__(self, max_epochs=4, ckptPath=None, modelName="SMLMSegmentation", reproducibility_seed=43,
-                 num_workers=1, fast_dev_run=False, dataset: str = "SMLM", batch_size=1, shuffle=True,
+                 num_workers=1, fast_dev_run=False, batch_size=1, shuffle=True,
                  modelConfig: typing.Optional[Namespace] = None, datasetConfig: typing.Union[None, dict] = None,
                  config_file = None, limit_val_batches=0, accumulate_grad_batches=10, use_fsdp: bool = False, devices="auto",
                  num_nodes: int = 1, precision=None, enable_progress_bar=True, fsdpConfig: typing.Union[None, dict] = None,
@@ -333,6 +333,8 @@ class BaseClassTrainerAndPredictor(Trainer):
         if "hparams" not in self.__dict__:
             self.save_hyperparameters()
 
+        if isinstance(modelConfig, dict):
+            modelConfig = Namespace(**modelConfig)
 
         # Saving twice as attribute -> overcome Pylance typing error "Attribute < > is unknown"
         self.ckptPath=ckptPath
@@ -342,7 +344,7 @@ class BaseClassTrainerAndPredictor(Trainer):
         self.reproducibility_seed = reproducibility_seed
         self.num_workers = num_workers
         self.fast_dev_run = fast_dev_run
-        self.dataset = dataset
+        self.batch_size = batch_size
         self.shuffle = shuffle
         self.config_file = config_file
         # Print entries of modelConfig:
@@ -440,18 +442,14 @@ class BaseClassTrainerAndPredictor(Trainer):
         )
         # --- identifiers ---
         parser.add_argument("--modelName", default="Model")
-        parser.add_argument("--save_dir", default="")
         parser.add_argument("--ckptPath", default=None)
-        parser.add_argument("--weightsCkptPath", default="")
         parser.add_argument("--reproducibility_seed", type=int, default=43)
-        parser.add_argument("--dataset", default="SMLMDataset")
         parser.add_argument("--batch_size", type=int, default=1)
         parser.add_argument("--num_workers", type=int, default=None)
         parser.add_argument("--pin_memory", action="store_true", default=False)
         parser.add_argument("--precision", default=None)
         # Runtime metadata passed by launchers; ignored during training
         parser.add_argument("--persistent_workers", action="store_true", default=False)
-        parser.add_argument("--time_string", default=None)
         parser.add_argument("--modelConfig", default=None)
         parser.add_argument("--datasetConfig", default=None)
         return parser
@@ -901,7 +899,6 @@ class BaseClassTrainer(BaseClassTrainerAndPredictor, metaclass=ABCMeta):
         reproducibility_seed=43,
         num_workers=1,
         persistent_workers: bool = False,
-        dataset: str = "SMLMDataset",
         trainFrac: float = 0.9,
         batch_size=1,
         shuffle=True,
@@ -1030,7 +1027,7 @@ class BaseClassTrainer(BaseClassTrainerAndPredictor, metaclass=ABCMeta):
 
         super().__init__(max_epochs=max_epochs, ckptPath=self.hparams.ckptPath, modelName=modelName,
                          reproducibility_seed=self.hparams.reproducibility_seed, num_workers=self.hparams.num_workers,
-                         fast_dev_run=self.hparams.fast_dev_run, dataset=self.hparams.dataset,
+                         fast_dev_run=self.hparams.fast_dev_run,
                          batch_size=self.hparams.batch_size, shuffle=self.hparams.shuffle, modelConfig=self.modelConfig,
                          datasetConfig=self.hparams.datasetConfig, limit_val_batches=limit_val_batches,
                          accumulate_grad_batches=accumulate_grad_batches,
@@ -1133,6 +1130,8 @@ class BaseClassTrainer(BaseClassTrainerAndPredictor, metaclass=ABCMeta):
         parser.add_argument("--num_nodes", type=int, default=1)
         # Nested FSDP tuning block (YAML string or dict), e.g. sharding_strategy.
         parser.add_argument("--fsdpConfig", default=None)
+
+        parser.add_argument("--weightsCkptPath", default="")
         # --- callbacks ---
         parser.add_argument("--ModelCheckpoint_save_top_k", type=int, default=3)
         parser.add_argument("--ModelCheckpoint_monitor", default="Train LOSS")
@@ -1147,6 +1146,7 @@ class BaseClassTrainer(BaseClassTrainerAndPredictor, metaclass=ABCMeta):
         # --enable_progress_bar / --no-enable_progress_bar; `enable_progress_bar: false` disables it.
         parser.add_argument("--enable_progress_bar", action=argparse.BooleanOptionalAction, default=True)
 
+        parser.add_argument("--time_string", default=None)
         parser.add_argument("--log_every_n_steps", type=int, default=1)
 
         # --- logging ---
