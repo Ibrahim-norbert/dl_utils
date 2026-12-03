@@ -150,8 +150,8 @@ def _apply_recursive(v, fn):
 def _map_misc(misc, fn):
     return None if misc is None else {k: fn(v) for k, v in misc.items()}
 
-
-@dataclass(frozen=True, eq=False)
+# TODO: Unfrozen to allow torch lgihtning predict archtiectzure -> apply_to_collection
+@dataclass(frozen=False, eq=False)
 class EmbeddingsNumpy:
     data: np.ndarray
     labels: Optional[np.ndarray] = None
