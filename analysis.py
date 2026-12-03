@@ -118,8 +118,8 @@ class _LabelColumn:
         if self.name not in df.columns or (values := getArrayFromDF(df, self.name)).dtype.kind not in "USO":
             return df, self.name, classMapping
         classMapping = classMapping or self._class_mapping(values)
-        df.rename(columns={self.name: f"{self.name}_category"}, inplace=True)
-        df[{self.name}] = self._encode(values, classMapping)
+        df[f"{self.name}_category"] = df[self.name]
+        df[self.name] = self._encode(values, classMapping)
         return df, self.name, classMapping
 
     @classmethod
