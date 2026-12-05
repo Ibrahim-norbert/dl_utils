@@ -759,14 +759,16 @@ class BaseClassTrainerAndPredictor(Trainer):
 
     def _compute_save_dir(self) -> str:
         path = os.path.join(
-                    self.get_class_name(),
                     self.modelName,
                     self.modelConfig.version_name,
+                    self.get_class_name()
                 )
 
         if path not in self.modelConfig.save_dir:
             path = os.path.join( 
                     self.modelConfig.save_dir,path)
+        else:
+            path = self.modelConfig.save_dir
 
         os.makedirs(path, exist_ok=True)
         self.save_dir=path
@@ -784,7 +786,7 @@ class BaseClassTrainerAndPredictor(Trainer):
         self.hparams.time_string = self.time_string
 
         # Time stamped save_dir = training_dir
-        self.save_dir: str = os.path.join(self.save_dir, self.time_string)
+        self.save_dir: str = os.path.join(self._compute_save_dir(), self.time_string)
 
         os.makedirs(self.save_dir, exist_ok=True)
 
