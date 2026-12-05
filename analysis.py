@@ -707,7 +707,7 @@ class EmbeddingAnalysis:
 
         umap_array = umap.UMAP(
             n_neighbors=n_neighbors, min_dist=min_dist, n_components=n_components,
-            random_state=random_state, metric=metric, n_jobs=10, **kwargs,
+            random_state=random_state, metric=metric, n_jobs=-1, **kwargs,
         ).fit_transform(self.embeddings)
         return pd.DataFrame(
             umap_array[:, :3], columns=["UMAP x", "UMAP y", "UMAP z"], index=self.data_df.index,
@@ -729,7 +729,7 @@ class EmbeddingAnalysis:
             save_dir=self.save_dir, **{"equal_aspect": False, **kwargs}
         )
 
-    def visualisePCA(self, classColoumn: str | None = None, precomputed_colors: bool = True, **kwargs):
+    def visualisePCA(self, classColoumn: str | None = None, **kwargs):
         col = classColoumn if classColoumn is not None else self.classColumn
         # Call EmbeddingAnalysis.specialScatter directly so that predicted-label
         # columns are never temporarily zeroed by subclass overrides, allowing
@@ -744,7 +744,6 @@ class EmbeddingAnalysis:
             classColoumn=col,
             legend_title=f"PC - {self.gtclassColumn if self._has_gt else col}",
             save_dir=self.save_dir,
-            precomputed_colors=precomputed_colors,
             **{"equal_aspect": False, **kwargs}
         )
 

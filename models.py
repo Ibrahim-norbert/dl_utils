@@ -114,7 +114,7 @@ class BaseModelClass(pl.LightningModule, metaclass=ABCMeta):
         returned dict carries whatever the model's ``on_validation_epoch_end``
         needs (e.g. ``EMBED_DICT_EMBED`` / ``coord`` / ``LABEL_KEY``).
         """
-        output: EmbeddingsNumpy = self.embed_step(batch)
+        output: EmbeddingsNumpy = self.predict_step(batch, batch_idx)
 
         if output.misc.get(LOSS_KEY, None) is not None:
             self.log(

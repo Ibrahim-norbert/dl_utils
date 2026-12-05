@@ -340,6 +340,7 @@ class BaseClassTrainerAndPredictor(Trainer):
         self.ckptPath=ckptPath
         self.modelName = modelName
         self.modelConfig : Namespace = modelConfig
+        self.save_dir = self.modelConfig.save_dir
         self.datasetConfig = datasetConfig
         self.reproducibility_seed = reproducibility_seed
         self.num_workers = num_workers
@@ -756,6 +757,21 @@ class BaseClassTrainerAndPredictor(Trainer):
             with open(filpath, "w") as file:
                 yaml.dump(vars(self.hparams), file)
 
+    def _compute_save_dir(self) -> str:
+        path = os.path.join(
+                    self.get_class_name(),
+                    self.modelName,
+                    self.modelConfig.version_name,
+                )
+
+        if path not in self.modelConfig.save_dir:
+            path = os.path.join( 
+                    self.modelConfig.save_dir,path)
+
+        os.makedirs(path, exist_ok=True)
+        self.save_dir=path
+        return path
+    
     def timeStampsave_dir(self) -> types.NoneType:
 
         # Add time stamp
@@ -771,6 +787,8 @@ class BaseClassTrainerAndPredictor(Trainer):
         self.save_dir: str = os.path.join(self.save_dir, self.time_string)
 
         os.makedirs(self.save_dir, exist_ok=True)
+
+        return self.save_dir
 
 
     @torch.no_grad()
@@ -935,8 +953,7 @@ class BaseClassTrainer(BaseClassTrainerAndPredictor, metaclass=ABCMeta):
         self.trainFrac = trainFrac
 
 
-        # Allow subclasses to customise the root save directory before versioning.
-        # The result is also written into self.hparams so it ends up in the saved YAML.
+        # Get from modelConfig
         root_save_dir = self._compute_save_dir()
         # A save_dir read back from a saved run YAML already ends in version_N.
         if re.fullmatch(r"version_\d+", os.path.basename(os.path.normpath(root_save_dir))):
@@ -955,8 +972,8 @@ class BaseClassTrainer(BaseClassTrainerAndPredictor, metaclass=ABCMeta):
         else:
             tensorboard_logger = TensorBoardLogger(save_dir=root_save_dir, name="", version=None)
 
+        # Update depending on log_dir attribute
         self.save_dir = tensorboard_logger.log_dir
-        self.hparams.save_dir = self.save_dir
         os.makedirs(self.save_dir, exist_ok=True)
 
         print(
@@ -1177,24 +1194,7 @@ class BaseClassTrainer(BaseClassTrainerAndPredictor, metaclass=ABCMeta):
         pass
 
 
-    def _compute_save_dir(self) -> str:
-        # Root = the trainer's top-level save_dir (as SuperRes BaseClassTrainer._compute_save_dir);
-        # BaseClassTrainerAndPredictor has no such hook to call through super().
-        base = os.path.expanduser(getattr(self.hparams, "save_dir", "") or "")
-        suffix = os.path.join(
-            self.get_class_name(),
-            self.modelName,
-            self.modelConfig.version_name,
-        )
-        # hparams.save_dir is overwritten with the resolved run dir and written to
-        # the saved YAML; re-building from that config (resume / re-run with the
-        # saved YAML, possibly with a new version_name) must not nest run dirs.
-        # Cut back to the checkpoint root at the first <ClassName> segment.
-        marker = os.sep + self.get_class_name() + os.sep
-        padded = os.path.normpath(base) + os.sep
-        if marker in padded:
-            base = padded[: padded.index(marker)]
-        return os.path.join(base, suffix)
+
 
 
     def getTrainValDataloader(self, dataset, segmentor):

@@ -117,7 +117,7 @@ class CustomMatplotlib:
             save_dir=None,
             **kwargs,
     ) -> tuple[Figure, Axes]:
-        import MoBie_coloring
+        from . import MoBie_coloring
 
         sns.set_context(style_set_context, font_scale=0.5)
         fig, ax = plt.subplots(1, 1, figsize=(5, 5))

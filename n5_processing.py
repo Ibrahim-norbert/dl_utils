@@ -23,7 +23,7 @@ import numbers
 import os
 from functools import cached_property
 from typing import Any, Callable, List, Optional, Tuple, Union, Hashable
-
+import json, shutil
 import numpy as np
 import pandas as pd
 import z5py
@@ -234,6 +234,7 @@ class BaseVolumeDataset(BaseDataset):
     RAW_INTERPOLATION_ORDER: int = 3
     N5_CHUNKING: Tuple[int, int, int] = (32, 32, 32)
     DEFAULT_RESOLUTION: Tuple[int, int, int] = (3, 1, 1)
+    N5_VERSION: str = "2.0.0"
 
     def __init__(self, sampleMapperDFPath: str, save_dir: str,
                  resolution: Optional[List[int]] = None,
@@ -263,6 +264,58 @@ class BaseVolumeDataset(BaseDataset):
         # them back from a mapper that run() would otherwise overwrite.
         self.sampleMapperDF[self.N5_KEY_COLUMN] = self.generateN5keys(
             self.SAMPLE_PATH_COLUMN, self.N5_RAW_KEY).to_numpy()
+    @property
+    def N5KeysToSearch(self) -> Tuple[str, ...]:
+        """Every key column createDatasetN5File writes."""
+        return (self.N5_KEY_COLUMN,)
+
+    def incompleteN5Keys(self) -> pd.DataFrame:
+        """Row x N5KeysToSearch, True where the key is missing or half-written.
+        writeN5Dataset tags the channel only after the voxels, so an untagged dataset
+        never finished. Metadata only."""
+        keys = self.sampleMapperDF[list(self.N5KeysToSearch)]
+        if not self.confirmDatasetN5File:
+            return keys.map(lambda _: True)
+
+        # The root attributes.json holds only the format version, no data. An interrupted
+        # write can leave it missing, empty or NUL-filled (NFS), and z5py then refuses to
+        # open the whole container. Parse it rather than trust its size.
+        rootAttrs = os.path.join(self.n5Path, "attributes.json")
+        try:
+            with open(rootAttrs) as f:
+                json.load(f)
+        except (OSError, ValueError):  # missing / unreadable / not JSON
+            logger.warning("Unreadable root metadata, rewriting: %s", rootAttrs)
+            with open(rootAttrs, "w") as f:
+                json.dump({"n5": self.N5_VERSION}, f)
+
+        with z5py.File(self.n5Path, "r", use_zarr_format=False) as n5File:
+            def complete(key: str) -> bool:
+                try:
+                    return self.containsKey(n5File, key) and "channel" in n5File[key].attrs
+                except RuntimeError:  # the dataset's own attributes.json is unreadable
+                    return False
+            return ~keys.map(complete)
+
+    def recomputeMissingN5(self) -> pd.DataFrame:
+        """Rewrite only the rows with an incomplete key; returns those rows."""
+        incomplete = self.incompleteN5Keys()
+        logger.info("Incomplete N5 keys per column:\n%s", incomplete.sum())
+        # Half-written datasets must go, or writeKeyVolume would skip them again.
+        for key in self.sampleMapperDF[incomplete.columns].where(incomplete).stack():
+            shutil.rmtree(os.path.join(self.n5Path, key), ignore_errors=True)
+
+        missing = self.sampleMapperDF[incomplete.any(axis=1)]
+        if not missing.empty:
+            os.makedirs(self.datasetDir, exist_ok=True)
+            # __writeKeys__ walks self.sampleMapperDF, so restricting it restricts the work.
+            full, self.sampleMapperDF = self.sampleMapperDF, missing
+            try:
+                self.createDatasetN5File()
+            finally:
+                self.sampleMapperDF = full
+        return missing
+
 
     def pathColumns(self) -> Tuple[str, ...]:
         """Mapper columns holding file paths."""
@@ -614,6 +667,9 @@ class BaseMaskDataset(BaseVolumeDataset):
         # TODO: write function which verifies complete dataframe n5 and recomputes if any missing
 
 
+    @property
+    def N5KeysToSearch(self):
+        return super().N5KeysToSearch+(self.N5_MASK_KEY_COLUMN,)
 
     def pathColumns(self) -> Tuple[str, ...]:
         return super().pathColumns() + (self.SAMPLE_MASK_PATH_COLUMN,)
@@ -1003,7 +1059,7 @@ class BaseObjectBBOXDataset(MultiDirectoryN5Dataset):
         sampleSubDir = os.path.dirname(samplePath).replace(self.sampleRoot, "")  # ......\condition
         return sampleSubDir
 
-    def singleSampleObjectMapperDFPath(self, samplePath: str):
+    def sampleObjectMapperDFPath(self, samplePath: str):
 
         sampleFileName = os.path.splitext(os.path.basename(samplePath))[0]
 
@@ -1029,7 +1085,7 @@ class BaseObjectBBOXDataset(MultiDirectoryN5Dataset):
         volumePath : str = sample_row[self.SAMPLE_MASK_PATH_COLUMN]
         sample_label: int = sample_row[self.SAMPLE_LABEL_COLUMN]
 
-        dfPath : str = self.singleSampleObjectMapperDFPath(volumePath)
+        dfPath : str = self.sampleObjectMapperDFPath(volumePath)
 
         if not os.path.exists(dfPath) or SampleLoaderBioImage.loadData(dfPath).dropna(subset=BBOX_COLUMNS).shape[0] == 0\
                 or override:
@@ -1209,7 +1265,8 @@ class BaseObjectBBOXDataset(MultiDirectoryN5Dataset):
 
 if __name__ == "__main__":
 
-    save_dir = r"E:\Project 2\Neurospheres\Ihssane\data"
+    # CONFIRM IF MISSING VOLUMES WILL DIRECTLY BE PROCESSED OR NOT
+    save_dir = r"/scratch/inmansaray/Project 2/Spheres/hepatospheres/Ihssane/data"
 
     sampleMapperDFPath = os.path.join(save_dir, "sample_mapper_crop_cleaned.csv")
     inst = BaseMaskDataset(sampleMapperDFPath, save_dir, overrideObjectDF=True,
