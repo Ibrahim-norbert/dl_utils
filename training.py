@@ -759,7 +759,7 @@ class BaseClassTrainerAndPredictor(Trainer):
 
     def _compute_save_dir(self) -> str:
         path = os.path.join(
-                    self.get_class_name()
+                    self.get_class_name(),
                     self.modelName,
                     self.modelConfig.version_name
                 )
