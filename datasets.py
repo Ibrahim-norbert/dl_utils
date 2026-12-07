@@ -25,7 +25,7 @@ class BaseDataset:
     SAMPLE_PATH_COLUMN: str = "sample_path"
     SAMPLE_LABEL_COLUMN: str = f"sample_{MOBIE_LABEL_KEY}"
 
-    def __init__(self, sampleMapperDFPath: str, save_dir, **kwargs) -> None:
+    def __init__(self, sampleMapperDFPath: str, **kwargs) -> None:
 
         self.sampleMapperDFPath = sampleMapperDFPath
 
@@ -38,7 +38,6 @@ class BaseDataset:
             "Ensure sample mapper does not have duplicates"
         )
         self.samples: np.ndarray = self.sampleMapperDF[self.SAMPLE_LABEL_COLUMN].to_numpy()
-        self.save_dir = save_dir
         pl.seed_everything(42, workers=True)
 
     def __len__(self) -> int:
