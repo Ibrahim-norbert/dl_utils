@@ -235,6 +235,7 @@ def collate_localizations(
 
     collate = batch_collate_fn if batch_collate_fn is not None else default_collate
     collated = collate(points)
+    collated["grid_size"] = collated["grid_size"][:1]  # one value per batch, not per sample
 
     return collated
 
