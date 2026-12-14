@@ -562,7 +562,10 @@ class BaseModelClass(pl.LightningModule, metaclass=ABCMeta):
         per-object boundaries are not recoverable from the collated batch (the
         vendored ``collate_fn`` keeps ``inverse`` per-sample-local).
         """
-        return self.embed_forward(sample).numpy()
+
+        emb = self.embed_forward(sample).numpy()
+        emb.misc["filePath"] = sample["filePath"]
+        return emb
 
     @abstractmethod
     def embed_forward(self, sample):

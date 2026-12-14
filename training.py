@@ -12,22 +12,18 @@ import os
 import re
 import sys
 from typing import Any
-
 import torch
 import yaml
 import typing
 import gc
 import logging
-import shutil
 from datetime import timedelta
-
 from lightning_fabric import seed_everything
 from pytorch_lightning import Callback, Trainer, LightningModule, loggers
 from pytorch_lightning.callbacks import EarlyStopping, ModelCheckpoint, DeviceStatsMonitor, RichModelSummary
 from pytorch_lightning.loggers import TensorBoardLogger
 from pytorch_lightning.utilities import parsing
 from torch.utils.data import random_split
-
 from .datasets import BaseDataset, logger
 
 _console_logger = logging.getLogger(__name__)
@@ -340,7 +336,6 @@ class BaseClassTrainerAndPredictor(Trainer):
         self.ckptPath=ckptPath
         self.modelName = modelName
         self.modelConfig : Namespace = modelConfig
-        self.save_dir = self.modelConfig.save_dir
         self.datasetConfig = datasetConfig
         self.reproducibility_seed = reproducibility_seed
         self.num_workers = num_workers
@@ -947,6 +942,9 @@ class BaseClassTrainer(BaseClassTrainerAndPredictor, metaclass=ABCMeta):
         **kwargs,
     ) -> types.NoneType:
 
+        if isinstance(modelConfig, dict):
+            modelConfig = Namespace(**modelConfig)
+            
         # TODO: Allow all params to be saved in ckpt and everything to be reloaded from ckpt
 
         self.save_hyperparameters()
@@ -1242,7 +1240,12 @@ class BaseClassTrainer(BaseClassTrainerAndPredictor, metaclass=ABCMeta):
             if ckpt_path:
                 segmentor = self.loadWeights(ckpt_path, segmentor)
 
-            super().fit(segmentor, train, val, ckpt_path=ckpt_path, weights_only=False,  **kwargs)
+            try:
+                super().fit(segmentor, train, val, ckpt_path=ckpt_path, weights_only=False, **kwargs)
+            except TypeError as e:
+                if "weights_only" not in str(e):
+                    raise
+                super().fit(segmentor, train, val, ckpt_path=ckpt_path, **kwargs)
 
             self.hparams.ckptPath = self.checkpoint_callback.best_model_path
 
